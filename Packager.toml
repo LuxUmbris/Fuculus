@@ -1,0 +1,15 @@
+product-name = "Fuculus"
+identifier = "com.fuculus.editor"
+version = "0.1.0"
+description = "A lightweight code editor"
+category = "DeveloperTool"
+out-dir = "dist"
+
+before-packaging-command = "cargo build --release"
+
+binaries-dir = "target/release"
+binaries = [
+    { path = "fuculus", main = true }
+]
+
+icons = ["assets/fuculus.png"]
