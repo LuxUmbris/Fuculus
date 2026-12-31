@@ -1,3 +1,4 @@
+
 name: Release Fuculus
 
 on:
@@ -34,24 +35,51 @@ jobs:
       - name: Install Linux dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
-              sudo apt-get update
-              sudo apt-get install -y pkg-config libfontconfig1-dev \
-              libxcb1-dev \
-              libxkbcommon-dev \
-              libxkbcommon-x11-dev \
-              libfreetype6-dev \
-              libwayland-dev \
-              libx11-dev \
-              libx11-xcb-dev \
-              libfontconfig1-dev \
-              pkg-config \
-              build-essential
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libfontconfig1-dev \
+            libxcb1-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libfreetype6-dev \
+            libwayland-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            build-essential
 
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked
 
-      - name: Build installers
+      - name: Build installers (Windows and macOS)
+        if: matrix.os != 'ubuntu-latest'
         run: cargo packager --release --formats all
+
+      - name: Build Linux installers
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          if cargo packager --release --formats all; then
+            echo "Linux packaging succeeded."
+            exit 0
+          fi
+
+          echo "Packaging failed. Checking cached AppRun permissions..."
+
+          APP_RUN="$HOME/.cache/.cargo-packager/AppImage/AppRun-x86_64"
+
+          if [[ ! -f "$APP_RUN" ]]; then
+            echo "ERROR: Cached AppRun was not found at: $APP_RUN"
+            exit 1
+          fi
+
+          chmod 755 "$APP_RUN"
+
+          echo "Corrected AppRun permissions:"
+          stat -c '%A %a %n' "$APP_RUN"
+
+          echo "Retrying all Linux packaging formats..."
+          cargo packager --release --formats all
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
