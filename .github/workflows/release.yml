@@ -35,7 +35,7 @@ jobs:
         run: cargo install cargo-packager --locked
 
       - name: Build installers
-        run: cargo packager --release --formats nsis wix deb dmg
+        run: cargo packager --release --formats all
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
