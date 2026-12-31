@@ -3,6 +3,7 @@ product-name = "Fuculus"
 identifier = "com.fuculus.editor"
 version = "0.1.1"
 description = "A lightweight code editor"
+icon = "assets/icon.icns"
 category = "DeveloperTool"
 out-dir = "dist"
 
