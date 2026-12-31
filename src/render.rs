@@ -22,6 +22,10 @@ mod folder;
 mod guard;
 #[path = "ide.rs"]
 mod ide;
+#[path = "perlang.rs"]
+mod perlang;
+#[path = "settings.rs"]
+mod settings;
 use extras::{DraggedTab, Row};
 
 const COMMANDS: [&str; 18] = [
@@ -92,6 +96,15 @@ pub struct Ui {
     pub edits: u64,
     tree: Vec<Row>,
     menu: bool,
+    scope: Option<String>,
+    applied: String,
+    standard_font: SharedString,
+    marks: Vec<crate::minimap::Mark>,
+    minimap_drag: std::rc::Rc<std::cell::Cell<bool>>,
+    closed: Vec<PathBuf>,
+    conflicts: std::collections::BTreeSet<PathBuf>,
+    auto_edits: u64,
+    idle: u32,
     hover: Option<(String, lsp_types::Position, Point<Pixels>)>,
     saving: usize,
     close_warned: Option<u64>,
@@ -165,6 +178,9 @@ impl Editor {
         })
         .detach();
 
+        self.ui.standard_font = gpui_component::theme::ActiveTheme::theme(&**cx)
+            .mono_font_family
+            .clone();
         for ((_, slot), key) in
             SLOTS
                 .into_iter()
@@ -178,8 +194,10 @@ impl Editor {
                     let ColorPickerEvent::Change(Some(color)) = event else {
                         return;
                     };
-                    *slot(&mut this.config.theme.colors) = *color;
-                    this.config.colors.insert(key.to_string(), hex(*color));
+                    if !this.own_color(key, *color) {
+                        *slot(&mut this.config.theme.colors) = *color;
+                        this.config.colors.insert(key.to_string(), hex(*color));
+                    }
                     this.apply_theme(cx);
                     this.autosave(cx);
                 },
@@ -199,7 +217,8 @@ impl Editor {
                         return;
                     }
                     let text = input.read(cx).value().trim().to_string();
-                    if is_font {
+                    if this.own_font(&text, is_font) {
+                    } else if is_font {
                         this.config.font_family = (!text.is_empty()).then_some(text);
                     } else if let Some(n) = text
                         .parse::<f32>()
@@ -219,7 +238,18 @@ impl Editor {
             self.ui.subscriptions.push(sub);
         }
         for name in [
-            "gutter", "keyword", "type", "function", "variable", "string", "comment", "number",
+            "gutter",
+            "keyword",
+            "type",
+            "function",
+            "variable",
+            "string",
+            "comment",
+            "number",
+            "enum",
+            "constructor",
+            "preproc",
+            "boolean",
         ] {
             let fallback = if name == "gutter" {
                 self.config.theme.colors.background
@@ -228,7 +258,7 @@ impl Editor {
             };
             let initial = self
                 .config
-                .syntax
+                .code_colors()
                 .get(name)
                 .and_then(|v| color(v))
                 .unwrap_or(fallback);
@@ -237,7 +267,9 @@ impl Editor {
                 &picker,
                 move |this: &mut Self, _, event: &ColorPickerEvent, cx| {
                     if let ColorPickerEvent::Change(Some(value)) = event {
-                        this.config.syntax.insert(name.to_string(), hex(*value));
+                        if !this.own_syntax(name, *value) {
+                            this.config.syntax.insert(name.to_string(), hex(*value));
+                        }
                         this.apply_theme(cx);
                         this.autosave(cx);
                     }
@@ -276,6 +308,8 @@ impl Editor {
                     .await;
                 let alive = this.update(cx, |this, cx| {
                     this.refresh_diagnostics(&mut last, cx);
+                    this.auto_save(cx);
+                    this.follow_language(cx);
                     this.autosave(cx);
                 });
                 if alive.is_err() {
@@ -360,6 +394,14 @@ impl Editor {
             cx.notify();
         }
         let found = self.lsp.diagnostics(&path);
+        let marks: Vec<_> = found
+            .iter()
+            .map(|d| (d.line, d.end.0, d.severity))
+            .collect();
+        if marks != self.ui.marks {
+            self.ui.marks = marks;
+            cx.notify();
+        }
         let now: Vec<_> = found
             .iter()
             .map(|d| (d.line, d.column, d.message.clone()))
@@ -406,23 +448,35 @@ impl Editor {
         let mut highlight = (*base).clone();
         let syntax = highlight.style.syntax.clone();
         highlight.style = theme.style.clone();
+        let language = self.language();
+        let look = self.look(language);
+        self.ui.applied = language.to_string();
+        let pick = |key: &str, fallback: Hsla| {
+            look.colors
+                .get(key)
+                .and_then(|v| color(v))
+                .unwrap_or(fallback)
+        };
+        let background = pick("background", theme.colors.background);
         let mut map = serde_json::to_value(&syntax).unwrap_or_default();
-        for (name, value) in &self.config.syntax {
+        for (name, value) in &look.syntax {
             map[name] = serde_json::json!({"color": value});
         }
         highlight.style.syntax = serde_json::from_value(map).unwrap_or(syntax);
-        highlight.style.editor_background = Some(theme.colors.background);
-        highlight.style.editor_foreground = Some(theme.colors.foreground);
-        highlight.style.editor_active_line = Some(theme.colors.muted);
+        highlight.style.editor_background = Some(background);
+        highlight.style.editor_foreground = Some(pick("text", theme.colors.foreground));
+        highlight.style.editor_active_line = Some(pick("line", theme.colors.muted));
         highlight.style.editor_gutter_background = Some(
-            self.config
-                .syntax
+            look.syntax
                 .get("gutter")
                 .and_then(|v| color(v))
-                .unwrap_or(theme.colors.background),
+                .unwrap_or(background),
         );
-        let font = self.config.font_family.clone();
-        let size = self.config.font_size;
+        let font = look
+            .font_family
+            .clone()
+            .map_or_else(|| self.ui.standard_font.clone(), SharedString::from);
+        let size = look.font_size.unwrap_or(14.0);
         if let Some(terminal) = &self.ui.terminal {
             let (family, size) = (self.config.font_family.clone(), self.config.font_size);
             terminal.update(cx, |t, cx| {
@@ -453,12 +507,8 @@ impl Editor {
         UiTheme::update(cx, |ui| {
             ui.colors = colors;
             ui.highlight_theme = Arc::new(highlight);
-            if let Some(font) = font {
-                ui.mono_font_family = font.into();
-            }
-            if let Some(size) = size {
-                ui.mono_font_size = px(size);
-            }
+            ui.mono_font_family = font;
+            ui.mono_font_size = px(size);
         });
         cx.notify();
     }
@@ -476,7 +526,7 @@ impl Editor {
             .child(label)
     }
 
-    fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.open_then(path, window, cx, |_, _, _| {});
     }
 
@@ -526,11 +576,19 @@ impl Editor {
     }
 
     fn matches(&self, query: &str) -> Vec<PathBuf> {
+        if let Some(line) = query.strip_prefix(':') {
+            return line
+                .trim()
+                .parse::<u32>()
+                .map(|n| vec![PathBuf::from(format!(">Go to line {n}"))])
+                .unwrap_or_default();
+        }
         if let Some(wanted) = query.strip_prefix('>') {
             let wanted = wanted.trim().to_lowercase();
             return COMMANDS
                 .iter()
                 .map(|c| c.to_string())
+                .chain(self.extra_commands())
                 .chain(
                     extras::extensions()
                         .into_iter()
@@ -703,6 +761,9 @@ impl Editor {
         let Some(command) = path.to_str().and_then(|p| p.strip_prefix('>')) else {
             return self.open_file(path, window, cx);
         };
+        if self.extra_command(command, window, cx) {
+            return;
+        }
         match command {
             "Open config" => {
                 if let Ok(path) = Config::path() {
@@ -761,10 +822,7 @@ impl Editor {
                 .detach();
             }
             "Window: Open new window" => self.new_window(cx),
-            "Window: Reload window" => {
-                self.close_window(cx);
-                self.new_window(cx);
-            }
+            "Window: Reload window" => self.reload_window(window, cx),
             "LSP: Restart language server" => self.reload_lsp(cx),
             "Set tab size: 2 spaces" => self.set_tab_size(2, cx),
             "Set tab size: 4 spaces" => self.set_tab_size(4, cx),
@@ -778,6 +836,7 @@ impl Editor {
         let Some(path) = self.active_document().and_then(|d| d.path.clone()) else {
             return;
         };
+        self.tidy(window, cx);
         if self.config.format_on_save {
             self.format_then(true, window, cx);
         } else {
@@ -833,6 +892,7 @@ impl Editor {
                         this.ui.notice = format!("Could not save: {error}");
                     }
                     Ok(Some(now)) => {
+                        this.ui.conflicts.insert(path.clone());
                         if let Some(document) =
                             this.documents.iter_mut().find(|d| d.editor_state == state)
                         {
@@ -864,6 +924,7 @@ impl Editor {
         text: &str,
         cx: &mut Context<Self>,
     ) {
+        self.ui.conflicts.remove(&path);
         let now = state.read(cx).value();
         if let Some(document) = self.documents.iter_mut().find(|d| d.editor_state == *state) {
             document.disk = text.to_string();
@@ -933,6 +994,15 @@ impl Editor {
             self.ui.notice = "Unsaved changes: close again to discard them".into();
         } else {
             self.ui.closing = None;
+            if let Some(path) = self
+                .documents
+                .iter()
+                .nth(index)
+                .and_then(|d| d.path.clone())
+                .filter(|p| p.is_file())
+            {
+                self.ui.closed.push(path);
+            }
             self.ui.notice.clear();
             self.close_document(index, cx);
         }
@@ -951,12 +1021,23 @@ impl Editor {
                 || self.ui.file_menu.take().is_some()
                 || self.ui.comparison.take().is_some())
         {
+        } else if key == "f8" {
+            self.next_problem(window, cx);
         } else if key == "f12" {
             self.go_to_definition(window, cx);
         } else if !(event.keystroke.modifiers.control || event.keystroke.modifiers.platform) {
             return;
         } else {
+            let shift = event.keystroke.modifiers.shift;
             match key {
+                "," => (self.ui.view, self.ui.hide_sidebar) = (View::Settings, false),
+                "g" => self.palette(":", window, cx),
+                "t" if shift => {
+                    self.extra_command("File: Reopen closed tab", window, cx);
+                }
+                "tab" => self.step_tab(if shift { -1 } else { 1 }, window, cx),
+                "pagedown" => self.step_tab(1, window, cx),
+                "pageup" => self.step_tab(-1, window, cx),
                 "s" => self.save(window, cx),
                 "o" => self.open_folder(window, cx),
                 "`" | "j" => self.toggle_terminal(window, cx),
@@ -1076,6 +1157,7 @@ impl Editor {
                 .size_full(),
             ),
             View::Settings => {
+                let panel = self.settings_panel(panel, cx);
                 let mut names: Vec<String> = PRESETS.iter().map(|p| p.0.to_string()).collect();
                 let custom: Vec<String> = self
                     .config
@@ -1121,23 +1203,6 @@ impl Editor {
                                 cx.notify();
                             })),
                     )
-                    .child(
-                        self.row(
-                            "format-toggle",
-                            format!(
-                                "Format on save: {}",
-                                if self.config.format_on_save {
-                                    "on"
-                                } else {
-                                    "off"
-                                }
-                            ),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.config.format_on_save = !this.config.format_on_save;
-                            cx.notify();
-                        })),
-                    )
                     .children(
                         SLOTS
                             .iter()
@@ -1160,7 +1225,11 @@ impl Editor {
                             .flex()
                             .justify_between()
                             .items_center()
-                            .child(*name)
+                            .child(match *name {
+                                "enum" => "enum variant",
+                                "preproc" => "macro",
+                                other => other,
+                            })
                             .child(ColorPicker::new(picker))
                     }))
                     .children(
@@ -1436,7 +1505,7 @@ impl Render for Editor {
                                         .border_color(colors.border)
                                         .child(match self.ui.view {
                                             View::Files => "EXPLORER",
-                                            View::Settings => "APPEARANCE",
+                                            View::Settings => "SETTINGS",
                                         }),
                                 )
                                 .when(self.ui.view == View::Files, |d| {

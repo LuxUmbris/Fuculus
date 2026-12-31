@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy)]
 pub enum Activation {
     Extension,
-    Marker(&'static str),
+    Marker(&'static [&'static str]),
 }
 
 #[derive(Clone, Copy)]
@@ -17,6 +17,8 @@ pub enum Backend {
     Json,
     Toml,
     Bash,
+    /// Highlighting only.
+    Plain,
 }
 
 pub struct Server {
@@ -44,19 +46,19 @@ pub const SERVERS: &[Server] = &[
     server!(
         "rust",
         &["rs"],
-        Marker("Cargo.toml"),
+        Marker(&["Cargo.toml"]),
         Process("rust-analyzer", &[])
     ),
     server!(
         "cpp",
         &["c", "h", "cc", "cpp", "cxx", "hpp"],
-        Marker("CMakeLists.txt"),
+        Marker(&["CMakeLists.txt"]),
         Process("clangd", &[])
     ),
     server!(
         "patina",
-        &["pt"],
-        Marker("Tare.toml"),
+        &["ptn"],
+        Marker(&["Tare.toml"]),
         Process("patina-lsp", &[])
     ),
     server!(
@@ -72,25 +74,22 @@ pub const SERVERS: &[Server] = &[
 
 pub fn server_for(root: &Path, file: &Path) -> Option<&'static Server> {
     let ext = file.extension()?.to_str()?;
-    SERVERS.iter().find(|s| {
+    crate::languages::servers().chain(SERVERS).find(|s| {
         s.extensions.contains(&ext)
             && match s.activation {
                 Extension => true,
-                Marker(name) => {
-                    root.join(name).is_file()
-                        || file.ancestors().skip(1).any(|d| d.join(name).is_file())
-                }
+                Marker(names) => names.iter().any(|name| root.join(name).is_file() || file.ancestors().skip(1).any(|d| d.join(name).is_file())),
             }
     })
 }
 
 fn project_root(server: &Server, root: &Path, file: &Path) -> PathBuf {
-    let Marker(name) = server.activation else {
+    let Marker(names) = server.activation else {
         return root.to_path_buf();
     };
     file.ancestors()
         .skip(1)
-        .filter(|d| d.join(name).is_file())
+        .filter(|d| names.iter().any(|name| d.join(name).is_file()))
         .last()
         .unwrap_or(root)
         .to_path_buf()
@@ -390,7 +389,7 @@ fn check(backend: Backend, text: &str) -> Vec<Diagnostic> {
             }
             found
         }
-        Process(..) => Vec::new(),
+        Process(..) | Backend::Plain => Vec::new(),
     }
 }
 
@@ -477,17 +476,16 @@ impl Manager {
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or_default();
-            return match SERVERS
-                .iter()
+            return match crate::languages::servers().chain(SERVERS)
                 .find(|s| s.extensions.contains(&ext))
                 .map(|s| s.activation)
             {
-                Some(Marker(name)) => format!("no {name} found"),
+                Some(Marker(names)) => format!("no {} found", names.join(" or ")),
                 _ => "words only".into(),
             };
         };
         let Process(program, _) = server.backend else {
-            return "syntax check".into();
+            return if matches!(server.backend, Backend::Plain) { "words only".into() } else { "syntax check".into() };
         };
         match self
             .clients

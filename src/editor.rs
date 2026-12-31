@@ -66,6 +66,7 @@ impl Editor {
         );
         let mut document = Document::new(editor_state, path);
         document.disk = contents.to_string();
+        self.apply_editor_settings(&document.editor_state, window, cx);
         self.documents.push_back(Box::new(document));
         self.active_document = Some(self.documents.len() - 1);
         cx.notify();
@@ -198,6 +199,21 @@ impl Editor {
     }
 
     pub fn new_window(&mut self, cx: &mut Context<Self>) {
+        self.new_window_with(Vec::new(), cx);
+    }
+
+    /// Closes this window and opens a fresh one with the same files.
+    pub fn reload_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // With unsaved changes, the first try only warns.
+        if !self.may_close(cx) {
+            return;
+        }
+        let files = self.documents.iter().filter_map(|d| d.path.clone()).filter(|p| p.is_file()).collect();
+        self.new_window_with(files, cx);
+        window.remove_window();
+    }
+
+    fn new_window_with(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         let bounds = Bounds::centered(None, size(px(1920.0), px(1080.0)), cx);
 
         cx.open_window(
@@ -208,14 +224,19 @@ impl Editor {
                 titlebar: Some(gpui_component::TitleBar::title_bar_options()),
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 cx.bind_keys([
                     KeyBinding::new("tab", terminal::SendTab, Some("Terminal")),
                     KeyBinding::new("shift-tab", terminal::SendBackTab, Some("Terminal")),
                 ]);
 
                 let editor = cx.new(|cx| Editor::new(window, cx));
-                editor.update(cx, |editor, cx| editor.start(window, cx));
+                editor.update(cx, |editor, cx| {
+                    editor.start(window, cx);
+                    for file in files {
+                        editor.open_file(file, window, cx);
+                    }
+                });
 
                 cx.new(|cx| gpui_component::Root::new(editor, window, cx))
             },
@@ -223,12 +244,12 @@ impl Editor {
         .detach_and_log_err(cx);
     }
 
-    pub fn close_window(&mut self, cx: &mut Context<Self>) {
-        cx.windows().pop();
-    }
 }
 
 pub fn language_of(path: &std::path::Path) -> &'static str {
+    if let Some(name) = crate::languages::name_for(path) {
+        return name;
+    }
     match path
         .extension()
         .and_then(|e| e.to_str())

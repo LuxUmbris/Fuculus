@@ -1,7 +1,7 @@
 use super::*;
 
 impl Editor {
-    pub(super) fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
         let unsaved = self
             .documents
             .iter()

@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "fuculus"
-version = "0.1.0"
+version = "0.1.1"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -26,6 +26,8 @@ toml = "1.2.3"
 tracing = "0.1.45"
 tree-sitter = "0.27.3"
 tree-sitter-bash = "0.25"
+tree-sitter-language = "0.1"
+libloading = "0.8"
 
 [profile.dev.package."*"]
 opt-level = 2

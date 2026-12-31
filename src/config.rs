@@ -19,6 +19,19 @@ pub struct Config {
     pub formatters: BTreeMap<String, String>,
     pub sidebar_right: bool,
     pub hover_button: bool,
+    pub line_numbers: bool,
+    pub minimap: bool,
+    pub word_wrap: bool,
+    pub indent_guides: bool,
+    pub folding: bool,
+    pub show_whitespace: bool,
+    pub auto_save: bool,
+    pub trim_whitespace: bool,
+    pub final_newline: bool,
+    /// Folders opened lately, newest first.
+    pub recent: Vec<String>,
+    /// Per language, only what differs from the standard look.
+    pub languages: BTreeMap<String, Appearance>,
     pub panel_right: bool,
     pub profile: String,
     pub profiles: BTreeMap<String, Profile>,
@@ -38,6 +51,17 @@ impl Default for Config {
             font_family: None,
             font_size: Some(14.0),
             tab_size: 4,
+            line_numbers: true,
+            minimap: false,
+            word_wrap: true,
+            indent_guides: true,
+            folding: true,
+            show_whitespace: false,
+            auto_save: false,
+            trim_whitespace: false,
+            final_newline: false,
+            recent: Vec::new(),
+            languages: BTreeMap::new(),
             format_on_save: false,
             sidebar_width: 260.0,
             panel_height: 200.0,
@@ -51,6 +75,10 @@ impl Default for Config {
                 ("string", "#c3e88d"),
                 ("comment", "#7a8699"),
                 ("number", "#f78c6c"),
+                ("boolean", "#1020da"),
+                ("enum", "#7fdbca"),
+                ("constructor", "#ff9cac"),
+                ("preproc", "#e5a0ff"),
             ]),
             formatters: pairs(&[
                 ("rust", "rustfmt --edition 2024 --emit stdout"),
@@ -87,6 +115,19 @@ pub const PRESETS: [(&str, ThemePreset); 5] = [
     ("Medium", ThemePreset::Medium),
     ("Deep blue", ThemePreset::DeepBlue),
 ];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f32>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub syntax: BTreeMap<String, String>,
+}
 
 pub fn hex(color: Hsla) -> String {
     let c = Rgba::from(color);
@@ -133,6 +174,13 @@ impl Config {
                 _ => {}
             }
         }
+    }
+
+    /// Code colours, with defaults for any the saved theme predates.
+    pub fn code_colors(&self) -> BTreeMap<String, String> {
+        let mut colors = Self::default().syntax;
+        colors.extend(self.syntax.clone());
+        colors
     }
 
     pub fn stash(&mut self) {

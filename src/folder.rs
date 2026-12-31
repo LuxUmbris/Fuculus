@@ -48,7 +48,7 @@ impl Editor {
         cx.notify();
     }
 
-    fn set_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         if self.documents.iter().any(|d| !d.saved && d.path.is_some()) || self.ui.saving > 0 {
             self.ui.notice = "Save or close your unsaved tabs before opening another folder".into();
@@ -82,6 +82,12 @@ impl Editor {
         self.ui.quick = None;
         self.ui.hover = None;
         self.ui.notice = format!("Opened {}", path.display());
+        let shown = path.display().to_string();
+        self.config.recent.retain(|p| p != &shown);
+        self.config.recent.insert(0, shown);
+        self.config.recent.truncate(8);
+        self.ui.closed.clear();
+        self.ui.conflicts.clear();
         self.ui.root = path;
         self.ui.view = View::Files;
         self.ui.hide_sidebar = false;

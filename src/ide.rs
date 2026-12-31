@@ -134,8 +134,23 @@ impl Editor {
                 .child(TextView::markdown("markdown", text))
                 .into_any_element();
         }
-        CodeEditor::new(&document.editor_state)
+        let editor = CodeEditor::new(&document.editor_state).size_full();
+        if !self.config.minimap {
+            return editor.into_any_element();
+        }
+        let colors = self.config.theme.colors;
+        let overview = crate::minimap::minimap(
+            document.editor_state.clone(),
+            self.ui.marks.clone(),
+            colors.foreground,
+            colors.border,
+            self.ui.minimap_drag.clone(),
+        );
+        div()
             .size_full()
+            .flex()
+            .child(div().flex_1().min_w_0().h_full().child(editor))
+            .child(overview)
             .into_any_element()
     }
 
@@ -209,12 +224,8 @@ impl Editor {
         let Some(path) = document.path.clone() else {
             return;
         };
-        let Some(command) = self
-            .config
-            .formatters
-            .get(crate::editor::language_of(&path))
-            .cloned()
-        else {
+        let language = crate::editor::language_of(&path);
+        let Some(command) = self.config.formatters.get(language).cloned().or_else(|| crate::languages::formatter(language)) else {
             if save {
                 self.write_document(path, cx)
             }

@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "fuculus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "directories",
@@ -1603,6 +1603,7 @@ dependencies = [
  "gpui_platform_linux",
  "gpui_platform_macos",
  "ignore",
+ "libloading",
  "lsp-types",
  "notify",
  "portable-pty",
@@ -1614,6 +1615,7 @@ dependencies = [
  "trash",
  "tree-sitter",
  "tree-sitter-bash 0.25.1",
+ "tree-sitter-language",
  "vt100",
 ]
 

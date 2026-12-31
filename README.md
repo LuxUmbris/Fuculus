@@ -46,3 +46,43 @@ Right-click a tab to move it to its own window.
 Settings are in `config.toml` ("Open config" in the command palette). For your own commands, see `EXTENSIONS.md`.
 
 Hovering a name shows its docs with a "Go to definition" button. Set `hover_button = false` in `config.toml` for the library's own popup.
+
+## Settings and more keys
+
+The Settings panel (Ctrl+,) is grouped into Editor, Saving, Language, Indentation and Appearance.
+
+| Key | Action |
+|---|---|
+| Ctrl+G, or `:42` in Ctrl+P | Go to line |
+| Ctrl+Shift+T | Reopen closed tab |
+| Ctrl+Tab, Ctrl+PageUp/Down | Switch tabs |
+| F8 | Next problem |
+
+The minimap is off by default: turn it on under Settings → Editor, or "Toggle: Minimap" in the palette.
+
+## Your own languages
+
+Make a folder named after the language beside `config.toml`, then restart the editor:
+
+    languages/zig/language.toml
+    languages/zig/grammar.scm        (or syntaxes/grammar.scm)
+
+Every line in `language.toml` is optional except `extensions`:
+
+    extensions = ["zig"]
+    lsp = ["zls"]                    # command, then its arguments
+    activators = ["build.zig"]       # start the server only if one of these exists
+    formatter = "zig fmt --stdin"
+    library = "zig.so"               # compiled tree-sitter parser (.so, .dylib, .dll)
+    # parser = "rust"                # or reuse a built-in parser
+    # highlights = "other.scm"
+    # injections = "injections.scm"
+
+A new language needs `library` or `parser` to be colored; the `.scm` rules are written for one
+parser. A library is program code that runs inside the editor, so only use ones you trust.
+
+## Appearance per language
+
+Open a file, then in Settings → Appearance click "Editing: all languages" to switch to that file's
+language. Editor colors, code colors and fonts you change are saved under `[languages.<name>]` in
+`config.toml`, holding only what differs from the standard.

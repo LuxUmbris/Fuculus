@@ -152,10 +152,7 @@ impl Editor {
             picker.update(cx, |p, cx| p.set_value(value, window, cx));
         }
         for (name, picker) in self.ui.code_pickers.clone() {
-            let value = self
-                .config
-                .syntax
-                .get(name)
+            let value = self.config.code_colors().get(name)
                 .and_then(|v| color(v))
                 .unwrap_or(if name == "gutter" {
                     self.config.theme.colors.background
@@ -164,6 +161,7 @@ impl Editor {
                 });
             picker.update(cx, |p, cx| p.set_value(value, window, cx));
         }
+        self.refresh_pickers(window, cx);
         self.apply_theme(cx);
         self.autosave(cx);
     }

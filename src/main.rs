@@ -1,6 +1,9 @@
 use gpui::*;
 use gpui_platform::*;
 
+mod highlight;
+mod languages;
+mod minimap;
 mod assist;
 mod config;
 mod document;
@@ -21,6 +24,8 @@ fn main() {
 
     application().run(|cx: &mut App| {
         gpui_component::init(cx);
+        highlight::install();
+        languages::install();
 
         let bounds = Bounds::centered(None, size(px(1920.0), px(1080.0)), cx);
 
