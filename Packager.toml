@@ -1,7 +1,7 @@
 name = "fuculus"
 product-name = "Fuculus"
 identifier = "com.fuculus.editor"
-version = "0.1.0"
+version = "0.1.1"
 description = "A lightweight code editor"
 category = "DeveloperTool"
 out-dir = "dist"
